@@ -930,6 +930,15 @@
         width: 260mm !important;
         max-width: 260mm !important;
       }
+      /* Reporte "Carga por área": centrado también en vertical dentro de la hoja
+         carta horizontal (203.9mm útiles = 215.9mm - 2x6mm de margen). Se usa
+         min-height (no height) para que, si hay muchas áreas, el contenido
+         crezca y pase a otra hoja con normalidad en vez de cortarse. */
+      #preview-modal.is-report #modal-preview-container > .carga-print-root {
+        min-height: 195mm !important;
+        justify-content: center !important;
+        box-sizing: border-box !important;
+      }
       /* Impresión individual de gráficos: una sola hoja carta horizontal,
          centrada igual que los reportes. Antes se usaba display:block sin
          centrar porque el centrado con flex + min-height:100vh empujaba el
@@ -6043,6 +6052,39 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px;">
         <button class="btn btn-secondary btn-sm" onclick="cerrarModalReporteRango()">Cancelar</button>
         <button class="btn btn-warning btn-sm" onclick="confirmarReporteRango()">👁️ Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="he-edit-modal" class="modal-overlay">
+    <div class="modal-content" style="max-width:480px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h2 style="margin:0; border:none; padding:0;">✏️ Editar hora extra</h2>
+        <button class="btn btn-secondary btn-sm" onclick="cerrarModalEditHE()">✕ Cerrar</button>
+      </div>
+      <p id="he-edit-aviso" style="display:none; margin:0 0 12px 0; color:var(--text-muted); font-size:0.85rem;">Con tu perfil solo puedes corregir la cantidad de horas.</p>
+      <div class="grid" style="grid-template-columns: 1fr; gap:10px;">
+        <div class="field">
+          <label>Trabajador</label>
+          <select id="he-edit-trabajador"></select>
+        </div>
+        <div class="field">
+          <label>N° OP (opcional)</label>
+          <input id="he-edit-op" type="text" list="he-edit-op-datalist" placeholder="Ej: 1234">
+          <datalist id="he-edit-op-datalist"></datalist>
+        </div>
+        <div class="field">
+          <label>Horas</label>
+          <input id="he-edit-horas" type="number" min="0.5" step="0.5">
+        </div>
+        <div class="field">
+          <label>Motivo (opcional)</label>
+          <input id="he-edit-motivo" type="text">
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px;">
+        <button class="btn btn-secondary btn-sm" onclick="cerrarModalEditHE()">Cancelar</button>
+        <button class="btn btn-primary btn-sm" onclick="guardarEditHE()">💾 Guardar</button>
       </div>
     </div>
   </div>
@@ -13281,6 +13323,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       }
 
       const container = document.createElement('div');
+      container.className = 'carga-print-root';
       container.style.cssText = 'width: 1000px; margin: 0 auto; padding: 20px 26px; background: #ffffff; color: #1e293b; font-family: "Inter", sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box;';
       container.innerHTML = `
         <style>
@@ -13645,7 +13688,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
           <td style="text-align:center;">${esc(String(r.horas))}</td>
           <td>${esc(r.motivo || '-')}</td>
           <td style="white-space:nowrap;">
-            <button class="btn btn-warning btn-sm" onclick="editHorasExtra('${r.id}')">✏️ Editar horas</button>
+            <button class="btn btn-warning btn-sm" onclick="editHorasExtra('${r.id}')">✏️ Editar</button>
             ${isHEReadOnly ? '' : `<button class="btn btn-danger btn-sm" onclick="deleteHorasExtra('${r.id}')">🗑️ Eliminar</button>`}
           </td>
         </tr>
@@ -13726,32 +13769,63 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       renderHEMonthSummary();
     }
 
+    let heEditId = null;
+
     function editHorasExtra(id) {
       ensureHorasExtra();
       const r = db.horasExtra.find(h => h.id === id);
       if (!r) return;
       const isReadOnly = window.dagometCurrentProfile?.rol === 'read_only';
-      const nuevasHoras = prompt('Horas extra:', r.horas);
-      if (nuevasHoras === null) return;
-      const n = parseFloat(nuevasHoras);
+      heEditId = id;
+
+      // Trabajador: lista de personas; si el registro tiene un nombre que ya no está en la lista, se conserva.
+      const personas = (db.people || []).slice();
+      if (r.trabajador && !personas.includes(r.trabajador)) personas.unshift(r.trabajador);
+      $('he-edit-trabajador').innerHTML = personas
+        .map(p => `<option value="${esc(p)}">${esc(nombreSinCargo(p))}</option>`).join('');
+      $('he-edit-trabajador').value = r.trabajador || '';
+      $('he-edit-op').value = r.op || '';
+      $('he-edit-horas').value = r.horas;
+      $('he-edit-motivo').value = r.motivo || '';
+      $('he-edit-op-datalist').innerHTML = (db.ots || [])
+        .filter(o => o.numero).map(o => `<option value="${esc(o.numero)}">`).join('');
+
+      // Solo el administrador puede modificar los demás datos; el lector solo corrige las horas.
+      ['he-edit-trabajador','he-edit-op','he-edit-motivo'].forEach(i => { $(i).disabled = isReadOnly; });
+      $('he-edit-aviso').style.display = isReadOnly ? 'block' : 'none';
+      $('he-edit-modal').style.display = 'flex';
+    }
+
+    function cerrarModalEditHE() {
+      $('he-edit-modal').style.display = 'none';
+      heEditId = null;
+    }
+
+    function guardarEditHE() {
+      ensureHorasExtra();
+      const r = db.horasExtra.find(h => h.id === heEditId);
+      if (!r) { cerrarModalEditHE(); return; }
+      const isReadOnly = window.dagometCurrentProfile?.rol === 'read_only';
+      const n = parseFloat($('he-edit-horas').value);
       if (!n || n <= 0) { alert('Cantidad de horas no válida.'); return; }
 
-      // Solo el administrador puede modificar otros datos del registro.
-      // El lector únicamente puede corregir la cantidad de horas.
       if (isReadOnly) {
         r.horas = n;
         r.modificadoPor = window.dagometCurrentProfile?.nombre || '-';
         r.modificadoAt = Date.now();
       } else {
-        const nuevoOP = prompt('N° OP (opcional):', r.op || '');
-        if (nuevoOP === null) return;
-        const nuevoMotivo = prompt('Motivo (opcional):', r.motivo || '');
+        const trabajador = ($('he-edit-trabajador').value || '').trim();
+        if (!trabajador) { alert('Selecciona un trabajador.'); return; }
+        r.trabajador = trabajador;
+        r.op = ($('he-edit-op').value || '').trim();
         r.horas = n;
-        r.op = (nuevoOP || '').trim();
-        r.motivo = (nuevoMotivo || '').trim();
+        r.motivo = ($('he-edit-motivo').value || '').trim();
+        r.modificadoPor = window.dagometCurrentProfile?.nombre || '-';
+        r.modificadoAt = Date.now();
       }
       registrarAuditoria('EDITAR HORA EXTRA', `${r.trabajador || '-'} · ${r.horas} h${r.op ? ` · OP ${r.op}` : ''}`, r.trabajador || '');
       guardarHorasExtraCambios();
+      cerrarModalEditHE();
       renderHESelectedDetail();
       renderHEGrid();
       renderHEMonthSummary();
