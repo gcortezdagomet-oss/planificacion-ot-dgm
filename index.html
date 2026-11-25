@@ -7982,9 +7982,14 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       }
 
       let rows = getTablaPesos();
+      const plancha = esFilaPlancha(row);
       for (let i = 0; i <= start; i++) {
         const field = order[i];
         const el = row.querySelector(`.m-${field}`);
+        if (plancha && field === 'calidad') {
+          rows = rows.filter(r => esCalidadA36(r.calidad));
+          continue;
+        }
         if (!el || el.value === '') break;
         rows = rows.filter(r => catalogFieldMatches(r, field, el.value));
       }
@@ -8029,10 +8034,25 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       actualizarEtiquetaLargo(row);
     }
 
+    // PLANCHA: el peso teórico (kg/m²) es el de la ASTM A36 sin importar la
+    // calidad elegida (A572, Hardox, inox, calidad escrita a mano, etc.).
+    // La calidad solo se usa para la descripción, no para buscar el peso.
+    function esFilaPlancha(row) {
+      return normalizeStr(row.querySelector('.m-material')?.value || '') === normalizeStr('PLANCHA');
+    }
+    function esCalidadA36(valor) {
+      return /A-?\s*36/.test(String(valor || '').toUpperCase());
+    }
+
     function seleccionarRegistroExacto(row) {
       const state = getCascadeState(row);
       let rows = getTablaPesos();
+      const plancha = esFilaPlancha(row);
       ['material','tipo','calidad','medida'].forEach(field => {
+        if (plancha && field === 'calidad') {
+          rows = rows.filter(r => esCalidadA36(r.calidad));
+          return;
+        }
         const value = optionValue(state[field]);
         if (value !== CATALOGO_VACIO) {
           rows = rows.filter(r => {
@@ -8124,6 +8144,13 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
         const option = [...el.options].find(o => normalizeStr(o.value) === normalizeStr(String(old[field])));
         if (option) {
           el.value = option.value;
+          refreshCascadeFrom(row, field);
+        } else if (field === 'calidad' && esFilaPlancha(row)) {
+          const valor = String(old.calidad).trim().toUpperCase();
+          const opt = document.createElement('option');
+          opt.value = valor; opt.textContent = valor; opt.dataset.customCalidad = 'true';
+          el.insertBefore(opt, el.lastElementChild);
+          el.value = valor;
           refreshCascadeFrom(row, field);
         }
       });
