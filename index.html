@@ -16611,6 +16611,9 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     // que solo permitan leer/escribir a perfiles con rol = 'admin'.
     const CLOUD_BACKUP_BUCKET = 'respaldos';
     const HORAS_ENTRE_BACKUPS_AUTO = 24;
+    // Cuántos respaldos automáticos se conservan en la nube; los más antiguos
+    // se borran solos después de subir uno nuevo, para no llenar el Storage.
+    const RESPALDOS_A_CONSERVAR = 30;
 
     // Fecha y hora (hasta el segundo) en el nombre: cada respaldo es un archivo distinto.
     function sufijoFechaHora(d = new Date()) {
@@ -16630,6 +16633,27 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 
     function formatearFechaHora(ts) {
       try { return new Date(ts).toLocaleString('es-CL'); } catch (_) { return String(ts); }
+    }
+
+    // Borra los respaldos automáticos más antiguos y deja solo los últimos
+    // RESPALDOS_A_CONSERVAR. Solo toca archivos dagomet_backup_*.json. Si el
+    // usuario no tiene permiso de borrado en el bucket, no hace nada.
+    async function podarRespaldosNube(sb) {
+      try {
+        const { data, error } = await sb.storage.from(CLOUD_BACKUP_BUCKET)
+          .list('', { limit: 1000, sortBy: { column: 'name', order: 'desc' } });
+        if (error || !Array.isArray(data)) return;
+        const nombres = data.map(f => f.name)
+          .filter(n => /^dagomet_backup_.*\.json$/.test(n))
+          .sort((a, b) => b.localeCompare(a)); // fecha y hora en el nombre: más nuevo primero
+        const sobrantes = nombres.slice(RESPALDOS_A_CONSERVAR);
+        for (let i = 0; i < sobrantes.length; i += 100) {
+          const { error: errDel } = await sb.storage.from(CLOUD_BACKUP_BUCKET).remove(sobrantes.slice(i, i + 100));
+          if (errDel) { console.warn('No se pudieron borrar respaldos antiguos:', errDel.message || errDel); return; }
+        }
+      } catch (err) {
+        console.warn('Error al limpiar respaldos antiguos:', err);
+      }
     }
 
     // Sube el estado completo de la base a Storage. `manual=true` ignora el
@@ -16653,11 +16677,13 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       if (btn) { btn.disabled = true; btn.dataset.originalText = btn.dataset.originalText || btn.textContent; btn.textContent = '⏳ Respaldando...'; }
       try {
         const fileName = nombreArchivoBackupAhora();
-        const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+        // JSON compacto (sin sangrías): pesa bastante menos que el formato legible.
+        const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
         const { error } = await sb.storage
           .from(CLOUD_BACKUP_BUCKET)
           .upload(fileName, blob, { upsert: false, contentType: 'application/json', cacheControl: '0' });
         if (error) throw error;
+        podarRespaldosNube(sb); // limpieza en segundo plano; nunca interrumpe el respaldo
         const ahora = Date.now();
         try { localStorage.setItem('dagomet_last_cloud_backup', String(ahora)); } catch (_) {}
         renderCloudBackupStatus(`☁️ Último respaldo en la nube: ${formatearFechaHora(ahora)} (${fileName})`);
