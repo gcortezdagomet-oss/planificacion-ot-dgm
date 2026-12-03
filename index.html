@@ -438,6 +438,9 @@
     .deadline-filter-btn.active[data-filtro="porvencer"] { background: #d97706; }
     #guia-filter-group .deadline-filter-btn.active[data-filtro="pendiente"] { background: #d97706; }
     #guia-filter-group .deadline-filter-btn.active[data-filtro="hecha"] { background: #15803d; }
+    #guia-cot-filter-group .deadline-filter-btn.active[data-filtro="todas"] { background: var(--primary); }
+    #guia-cot-filter-group .deadline-filter-btn.active[data-filtro="cotizada"] { background: #15803d; }
+    #guia-cot-filter-group .deadline-filter-btn.active[data-filtro="faltacotizar"] { background: #d97706; }
     .deadline-filter-btn.active .deadline-filter-count { background: rgba(255,255,255,0.25); }
     .deadline-filter-btn.soldadura-filter-btn.active { background:#b91c1c; color:#fff; border-color:#b91c1c; }
     .deadline-filter-btn.soldadura-filter-btn.active .deadline-filter-count { background:rgba(255,255,255,0.25); }
@@ -5323,6 +5326,11 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
             <button type="button" class="deadline-filter-btn filtro-proxima" data-filtro="pendiente" onclick="setFiltroGuia('pendiente')">🟠 Pendientes <span id="count-guia-pendiente" class="deadline-filter-count">0</span></button>
             <button type="button" class="deadline-filter-btn" data-filtro="hecha" onclick="setFiltroGuia('hecha')">✅ Hechas <span id="count-guia-hecha" class="deadline-filter-count">0</span></button>
           </div>
+          <div class="deadline-filter-group" id="guia-cot-filter-group" title="Filtrar por cotización">
+            <button type="button" class="deadline-filter-btn active" data-filtro="todas" onclick="setFiltroGuiaCot('todas')">Cotización: todas</button>
+            <button type="button" class="deadline-filter-btn" data-filtro="cotizada" onclick="setFiltroGuiaCot('cotizada')">✓ Cotizadas <span id="count-guia-cotizada" class="deadline-filter-count">0</span></button>
+            <button type="button" class="deadline-filter-btn" data-filtro="faltacotizar" onclick="setFiltroGuiaCot('faltacotizar')">⚠ Falta cotizar <span id="count-guia-faltacotizar" class="deadline-filter-count">0</span></button>
+          </div>
           <select id="guia-orden" onchange="setOrdenGuia(this.value)" title="Ordenar las guías por fecha de llegada" aria-label="Ordenar guías" style="width:auto; min-width:200px;">
             <option value="defecto">Orden: pendientes primero</option>
             <option value="antigua">Guía más antigua primero</option>
@@ -10012,6 +10020,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       const input = $('search-guia');
       if (!input) return;
       input.value = String(texto || '').trim();
+      setFiltroGuiaCot('todas');
       setFiltroGuia('todas');
       input.focus();
       input.select();
@@ -11839,6 +11848,24 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       renderGuiasTable();
     }
 
+    // Filtro por cotización: 'todas' | 'cotizada' | 'faltacotizar'
+    let filtroGuiaCot = 'todas';
+    function setFiltroGuiaCot(valor) {
+      filtroGuiaCot = valor;
+      const group = $('guia-cot-filter-group');
+      if (group) {
+        group.querySelectorAll('.deadline-filter-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.getAttribute('data-filtro') === valor);
+        });
+      }
+      renderGuiasTable();
+    }
+    // Cotizada = estado "COTIZADO", o tiene N° de cotización y ventas no la marcó como pendiente de cotizar.
+    function guiaEstaCotizada(g) {
+      if (g.cotizacionEstado === 'COTIZADO') return true;
+      return !!String(g.cotizacionNumero || '').trim() && g.cotizacionEstado !== 'VENTAS TIENE QUE COTIZAR';
+    }
+
     function renderGuiasTable() {
       const tbody = $('guias-table-body');
       if (!tbody) return;
@@ -11859,9 +11886,20 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       if ($('count-guia-pendiente')) $('count-guia-pendiente').innerText = countPendientes;
       if ($('count-guia-hecha')) $('count-guia-hecha').innerText = countHechas;
 
-      const filtered = guiasConQuery.filter(g => {
+      const pasaEstado = g => {
         if (filtroGuia === 'pendiente') return g.estado !== 'HECHA';
         if (filtroGuia === 'hecha') return g.estado === 'HECHA';
+        return true;
+      };
+      // Contadores de cotización (respetan la búsqueda y el filtro Pendientes/Hechas)
+      const baseCot = guiasConQuery.filter(pasaEstado);
+      const nCotizadas = baseCot.filter(guiaEstaCotizada).length;
+      if ($('count-guia-cotizada')) $('count-guia-cotizada').innerText = nCotizadas;
+      if ($('count-guia-faltacotizar')) $('count-guia-faltacotizar').innerText = baseCot.length - nCotizadas;
+
+      const filtered = baseCot.filter(g => {
+        if (filtroGuiaCot === 'cotizada') return guiaEstaCotizada(g);
+        if (filtroGuiaCot === 'faltacotizar') return !guiaEstaCotizada(g);
         return true;
       });
 
