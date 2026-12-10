@@ -1337,10 +1337,21 @@ body.read-only-mode button[onclick*="generarOPDesdeGuia("] { display:none !impor
 body.read-only-mode button[onclick*="editOP("],
 body.read-only-mode button[onclick*="deleteOP("],
 body.read-only-mode button[onclick*="duplicateOP("],
+body.read-only-mode #ops-sel-toggle,
+body.read-only-mode #ops-sel-bar,
+body.read-only-mode .op-sel-check,
 body.read-only-mode button[onclick*="moveOP("],
 body.read-only-mode button[onclick*="editarGuia("],
 body.read-only-mode button[onclick*="eliminarGuia("],
 body.read-only-mode button[onclick*="toggleEstadoGuia("] { display:none !important; }
+
+/* Selección múltiple en Historial para duplicar OPs */
+.op-sel-check{display:none;width:18px;height:18px;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--primary);cursor:pointer;flex:none}
+#tab-list.ops-sel-mode .op-sel-check{display:inline-block}
+#tab-list.ops-sel-mode tr.op-sel-on td{background:var(--primary-light) !important}
+#ops-sel-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+#tab-list.ops-sel-mode #ops-sel-bar{display:flex}
+#ops-sel-bar .ops-sel-info{font-weight:700;font-size:.85rem;margin-right:auto}
 
 /* Los lectores no pueden exportar OPs (Historial de OPs / catálogo). */
 body.read-only-mode button[onclick*="exportToCSV("],
@@ -5246,7 +5257,17 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       <div class="card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
           <h2 style="margin: 0;">Órdenes de Producción Registradas</h2>
-          <button class="btn btn-success" onclick="exportToCSV()">📊 Exportar a Excel (CSV)</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="ops-sel-toggle" onclick="toggleSeleccionOPs()">☑️ Seleccionar</button>
+            <button class="btn btn-success" onclick="exportToCSV()">📊 Exportar a Excel (CSV)</button>
+          </div>
+        </div>
+        <div id="ops-sel-bar">
+          <span class="ops-sel-info" id="ops-sel-info">0 OP seleccionadas</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="seleccionarVisiblesOPs()">Seleccionar visibles</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarSeleccionOPs()">Quitar selección</button>
+          <button type="button" class="btn btn-primary btn-sm" id="ops-sel-dup" onclick="duplicarSeleccionOPs()" disabled>📄 Duplicar seleccionadas</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="toggleSeleccionOPs(false)">✕ Cancelar</button>
         </div>
         <div style="margin-bottom: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
           <div class="history-search-wrap" style="flex:1; min-width:260px; display:flex; gap:8px; align-items:center;">
@@ -9893,7 +9914,9 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
         .filter(Array.isArray)
         .flat()
         .map(f => f && f.path)
-        .filter(Boolean);
+        .filter(Boolean)
+        .filter(p => !(db.ots || []).some(x => x !== o && x.documentosAdjuntos && typeof x.documentosAdjuntos === 'object'
+          && Object.values(x.documentosAdjuntos).filter(Array.isArray).flat().some(f => f && f.path === p)));
       if (!paths.length) return;
       try {
         const { error } = await sb.storage.from(DOC_ATTACH_BUCKET).remove(paths);
@@ -10288,6 +10311,56 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     // cuando cambia la búsqueda, un filtro o el orden.
     const OPS_TABLE_PAGE = 50;
     let opsTableLimit = OPS_TABLE_PAGE;
+    // ---- Selección múltiple y duplicado literal de OPs ----
+    // Copia exacta de cada OP seleccionada (mismo N°, mismos datos y estado);
+    // solo cambia el id interno. NO usa el correlativo.
+    const opsSeleccion = new Set();
+    function actualizarBarraSeleccionOPs() {
+      const n = opsSeleccion.size;
+      if ($('ops-sel-info')) $('ops-sel-info').innerText = `${n} OP seleccionada${n === 1 ? '' : 's'}`;
+      if ($('ops-sel-dup')) { $('ops-sel-dup').disabled = !n; $('ops-sel-dup').innerText = n ? `📄 Duplicar seleccionadas (${n})` : '📄 Duplicar seleccionadas'; }
+    }
+    function toggleSeleccionOPs(forzar) {
+      const tab = $('tab-list'); if (!tab) return;
+      const on = typeof forzar === 'boolean' ? forzar : !tab.classList.contains('ops-sel-mode');
+      tab.classList.toggle('ops-sel-mode', on);
+      if ($('ops-sel-toggle')) $('ops-sel-toggle').innerText = on ? '✕ Salir de selección' : '☑️ Seleccionar';
+      if (!on) opsSeleccion.clear();
+      actualizarBarraSeleccionOPs(); renderOPsTable();
+    }
+    function marcarSeleccionOP(id, on) {
+      id = String(id);
+      if (on) opsSeleccion.add(id); else opsSeleccion.delete(id);
+      actualizarBarraSeleccionOPs(); renderOPsTable();
+    }
+    function seleccionarVisiblesOPs() {
+      document.querySelectorAll('#ops-table-body .op-sel-check').forEach(cb => {
+        const m = (cb.getAttribute('onchange') || '').match(/marcarSeleccionOP\('([^']*)'/);
+        if (m) opsSeleccion.add(m[1]);
+      });
+      actualizarBarraSeleccionOPs(); renderOPsTable();
+    }
+    function limpiarSeleccionOPs() { opsSeleccion.clear(); actualizarBarraSeleccionOPs(); renderOPsTable(); }
+    function duplicarSeleccionOPs() {
+      const elegidas = db.ots.filter(o => opsSeleccion.has(String(o.id)));
+      if (!elegidas.length) return;
+      const lista = elegidas.map(o => `OP ${o.numero || 'Sin N°'}`).join(', ');
+      if (!confirm(`Se crearán ${elegidas.length} copia(s) exacta(s), con el mismo N° de OP:\n\n${lista}\n\n¿Continuar?`)) return;
+      const usados = new Set(db.ots.map(o => String(o.id)));
+      let base = Date.now();
+      elegidas.forEach(o => {
+        const copia = JSON.parse(JSON.stringify(o));
+        let nid; do { nid = String(base++); } while (usados.has(nid));
+        usados.add(nid);
+        copia.id = nid;
+        const pos = db.ots.indexOf(o);
+        db.ots.splice(pos + 1, 0, copia);
+        registrarAuditoria('DUPLICAR OP', `Copia exacta de OP N° ${o.numero || '-'} · ${o.cliente || 'Sin cliente'}`, o.numero || '');
+      });
+      saveDB();
+      toggleSeleccionOPs(false);
+      alert(`✅ ${elegidas.length} OP duplicada(s).`);
+    }
     let opsTableSig = '';
     function opsTableMostrarMas() { opsTableLimit += OPS_TABLE_PAGE; renderOPsTable(); }
 
@@ -10380,8 +10453,8 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
         : filteredOTs.map(o => {
         const rowClass = getDeadlineClass(o.entrega, o.estadoOp);
         return `
-          <tr class="${rowClass}">
-            <td>${o.numero ? `<button type="button" class="op-number-filter" onclick="filterHistoryByOP('${String(o.numero).replace(/'/g, "\\'")}')" title="Filtrar por esta OP">OP ${esc(o.numero)}</button>` : '<i style="color:#94a3b8;">Sin N°</i>'}${getImpresionBadge(o)}${getAvisoTerminoBadge(o)}${getTotalEvidenciasOP(o) ? `<span title="Evidencias guardadas" class="evidence-count">${getTotalEvidenciasOP(o)}</span>` : ''}</td>
+          <tr class="${rowClass}${opsSeleccion.has(String(o.id)) ? ' op-sel-on' : ''}">
+            <td><input type="checkbox" class="op-sel-check" aria-label="Seleccionar OP ${esc(o.numero || '')}" ${opsSeleccion.has(String(o.id)) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="marcarSeleccionOP('${o.id}', this.checked)">${o.numero ? `<button type="button" class="op-number-filter" onclick="filterHistoryByOP('${String(o.numero).replace(/'/g, "\\'")}')" title="Filtrar por esta OP">OP ${esc(o.numero)}</button>` : '<i style="color:#94a3b8;">Sin N°</i>'}${getImpresionBadge(o)}${getAvisoTerminoBadge(o)}${getTotalEvidenciasOP(o) ? `<span title="Evidencias guardadas" class="evidence-count">${getTotalEvidenciasOP(o)}</span>` : ''}</td>
             <td><span class="history-part">${esc(o.parteOp || '-')}</span></td>
             <td>${getStatusBadge(o.estadoOp)}${getSoldaduraTrackBadge(o)}${getPauseDetails(o)}</td>
             <td><span class="history-planner">${esc(o.planificador||'GCC')}</span></td>
@@ -17506,8 +17579,9 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 .gt .gt-t tr:hover td{background:#fff}
 .gt .gt-t .gt-n{width:170px;text-align:left;padding:7px 9px;border-left:0;font-weight:700;text-transform:uppercase;white-space:normal;word-break:break-word}
 .gt .gt-t th.gt-n{font-size:10px;color:#64748b}
-.gt .gt-t th.gt-off,.gt .gt-t td.gt-off{background:#f1f5f9}
-.gt .gt-t th.gt-off,.gt .gt-t th.gt-off small{color:#94a3b8}
+.gt .gt-t th.gt-off{background:#f8fafc}
+.gt .gt-t td.gt-off{background:#fcfcfd}
+.gt .gt-t th.gt-off,.gt .gt-t th.gt-off small{color:#b6c0cc}
 .gt .gt-t th.gt-ini{box-shadow:inset 0 -3px 0 #263581;color:#263581}
 .gt .gt-t td.gt-ini{background:#eef2ff}
 .gt .gt-t th.gt-ent{box-shadow:inset 0 -3px 0 #e75d0d;color:#e75d0d}
@@ -17568,7 +17642,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 
   function tabla(){
     const encabezado=sub=>`<div class="gt-head"><div class="gt-marca"><img src="${IMG_LOGO2}" onerror="this.style.display='none'">
-      <div><div class="gt-tit">Carta Gantt · OP ${esc(op.numero||'—')}</div><div class="gt-sub">${esc(op.cliente||'')}</div></div></div>
+      <div><div class="gt-tit">Carta Gantt · OP ${esc(op.numero||'—')}</div></div></div>
       <div class="gt-gen">Generado el ${esc(generado())}</div></div>${sub||''}`;
     if(!inicio) return `<div class="gt-page">${encabezado('<div class="gt-alerta">Ingresa la fecha de llegada del material para generar la carta.</div>')}</div>`;
 
@@ -17607,7 +17681,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       <div class="gt-scroll"><table class="gt-t" style="min-width:${170+cols.length*30}px"><colgroup><col style="width:170px"></colgroup>
         <thead><tr><th class="gt-n">Etapa</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
       <div class="gt-leyenda"><span><i style="background:#e75d0d;border-color:#e75d0d"></i>Etapa</span>
-        <span><i style="background:#f1f5f9"></i>${completo?'Fin de semana / feriado':'Solo se muestran días hábiles'}</span>
+        <span><i style="background:#fcfcfd"></i>${completo?'Fin de semana / feriado':'Solo se muestran días hábiles'}</span>
         <span><i style="background:#eef2ff"></i>Llegada material</span><span><i style="background:#fff7ed"></i>Entrega OP</span></div>
       <div class="gt-pie"><div><b>${fin}</b> día(s) hábil(es) planificados</div>
         ${tarde?`<div><b>${atraso}</b> día(s) hábil(es) de atraso</div>`:(entrega?`<div><b>${holg}</b> día(s) hábil(es) de holgura</div>`:'')}</div>
