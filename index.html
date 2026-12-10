@@ -17481,17 +17481,39 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 /* ===== Carta Gantt por OP ===== */
 (function(){
   let op=null, etapas=[], inicio='', dlg=null;
+  const CSS=`.gt{font-family:Segoe UI,Arial,sans-serif;color:#0f172a}
+.gt-head{background:#1e3a5f;color:#fff;padding:14px 18px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.gt-head b{display:block;font-size:17px}.gt-head span{font-size:13px;opacity:.85}
+.gt-body{padding:14px 18px}
+.gt-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.gt-chip{border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;font-size:11px;color:#64748b}
+.gt-chip b{display:block;font-size:15px;color:#0f172a}
+.gt-alerta{color:#b91c1c;font-weight:700;font-size:13px;margin-bottom:8px}
+.gt table.gt-t{border-collapse:collapse;width:100%;min-width:0}
+.gt .gt-t th,.gt .gt-t td{border:0;border-bottom:1px solid #e2e8f0;border-left:1px solid #f1f5f9;padding:8px 0;text-align:center;font-size:12px;background:none;text-transform:none}
+.gt .gt-t .gt-n{text-align:left;padding-right:12px;white-space:nowrap;font-weight:600}
+.gt-bar{height:16px;background:#ea580c;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.gt-a{border-radius:8px 0 0 8px;margin-left:4px}.gt-z{border-radius:0 8px 8px 0;margin-right:4px}
+#gt-dlg{width:min(760px,96vw);max-height:92vh;overflow:auto;border:0;border-radius:14px;padding:0;background:#fff}
+#gt-dlg::backdrop{background:rgba(15,23,42,.55)}
+#gt-dlg details{margin-top:14px;font-size:13px}#gt-dlg summary{cursor:pointer;font-weight:600}
+#gt-dlg input{width:100%;min-width:0;height:32px;min-height:0;margin:0;padding:4px 8px;font-size:13px;box-sizing:border-box}
+.gt-fila{display:grid;grid-template-columns:1fr 70px 70px 32px;gap:6px;margin-top:6px;align-items:center}
+#gt-dlg button{height:32px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer;padding:0 12px}
+#gt-dlg #g-print{background:#ea580c;border-color:#ea580c;color:#fff;font-weight:600}
+.gt-pie{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}`;
   const f=iso=>iso?iso.split('-').reverse().slice(0,2).join('/'):'—';
   const q=s=>dlg.querySelector(s);
   window.abrirGanttOP=function(id){
     op=(db.ots||[]).find(o=>String(o.id)===String(id)); if(!op) return;
     const total=Number(op.plazoProduccion)||8, corte=Math.min(3,total);
     inicio=op.fechaGuiaMat||'';
-    etapas=[{n:'Corte de material',d:1,t:corte}];
-    if(total>corte) etapas.push({n:op.area||'Fabricación',d:corte+1,t:total-corte});
+    const soloCorte=/CORTE/i.test(op.area||'');
+    etapas=[{n:soloCorte?op.area:'Corte de material',d:1,t:soloCorte?total:corte}];
+    if(!soloCorte&&total>corte) etapas.push({n:op.area||'Fabricación',d:corte+1,t:total-corte});
     if(!dlg){
-      dlg=document.createElement('dialog');
-      dlg.style.cssText='width:min(900px,96vw);border:0;border-radius:12px;padding:16px;background:#fff;color:#111';
+      dlg=document.createElement('dialog'); dlg.id='gt-dlg'; dlg.className='gt';
+      const st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
       document.body.appendChild(dlg);
     }
     pintar(); dlg.showModal();
@@ -17499,27 +17521,29 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
   function tabla(){
     const fin=Math.max(1,...etapas.map(e=>e.d+e.t-1));
     const dias=[]; for(let i=1;i<=fin;i++) dias.push(sumarDiasHabiles(inicio,i));
-    const c='border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:12px';
     const termino=dias[fin-1], tarde=op.entrega&&termino>op.entrega;
-    return `<h3 style="margin:0 0 4px">Carta Gantt · OP ${esc(op.numero||'—')} · ${esc(op.cliente||'')}</h3>
-    <div style="font-size:13px;margin-bottom:8px">Llegada material: <b>${f(inicio)}</b> · Término plan: <b>${f(termino)}</b> · Entrega OP: <b>${f(op.entrega)}</b>${op.fechaTermino?` · Término real: <b>${f(op.fechaTermino)}</b>`:''}
-    ${tarde?'<div style="color:#b91c1c;font-weight:700">⚠ El plan termina después de la fecha de entrega</div>':''}</div>
-    <table style="border-collapse:collapse;width:100%"><tr><th style="${c}">Etapa</th>${dias.map((d,i)=>`<th style="${c}">Día ${i+1}<br>${f(d)}</th>`).join('')}</tr>
-    ${etapas.map(e=>`<tr><td style="${c};text-align:left">${esc(e.n)}</td>${dias.map((d,i)=>`<td style="${c};${i+1>=e.d&&i+1<e.d+e.t?'background:#ea580c;-webkit-print-color-adjust:exact;print-color-adjust:exact':''}"></td>`).join('')}</tr>`).join('')}</table>`;
+    const chip=(t,v)=>`<div class="gt-chip">${t}<b>${f(v)}</b></div>`;
+    return `<div class="gt-head"><b>Carta Gantt · OP ${esc(op.numero||'—')}</b><span>${esc(op.cliente||'')}</span></div>
+    <div class="gt-body"><div class="gt-chips">${chip('Llegada material',inicio)}${chip('Término plan',termino)}${chip('Entrega OP',op.entrega)}${op.fechaTermino?chip('Término real',op.fechaTermino):''}</div>
+    ${tarde?'<div class="gt-alerta">⚠ El plan termina después de la fecha de entrega</div>':''}
+    <div style="overflow-x:auto"><table class="gt-t"><tr><th class="gt-n">Etapa</th>${dias.map(d=>`<th>${f(d)}</th>`).join('')}</tr>
+    ${etapas.map(e=>`<tr><td class="gt-n">${esc(e.n)}</td>${dias.map((d,i)=>{const n=i+1,z=e.d+e.t-1;return `<td>${n>=e.d&&n<=z?`<div class="gt-bar ${n===e.d?'gt-a':''} ${n===z?'gt-z':''}"></div>`:''}</td>`;}).join('')}</tr>`).join('')}</table></div></div>`;
   }
   function pintar(){
     q0();
   }
   function q0(){
-    dlg.innerHTML=`<label style="font-size:13px">Llegada de material <input type="date" id="g-ini" value="${esc(inicio)}"></label>
-    <div style="margin:8px 0">${etapas.map((e,i)=>`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px;font-size:13px">
-      <input data-i="${i}" data-k="n" value="${esc(e.n)}" style="width:190px">
-      desde día <input data-i="${i}" data-k="d" type="number" min="1" max="60" value="${e.d}" style="width:60px">
-      duración <input data-i="${i}" data-k="t" type="number" min="1" max="60" value="${e.t}" style="width:60px">
+    const abierto=!!q('details[open]');
+    dlg.innerHTML=`${inicio?tabla():'<div class="gt-body">Ingresa la fecha de llegada del material.</div>'}
+    <div class="gt-body" style="padding-top:0"><details ${abierto||!inicio?'open':''}><summary>✏️ Ajustar fechas y etapas</summary>
+      <div style="margin-top:8px">Llegada de material <input type="date" id="g-ini" value="${esc(inicio)}"></div>
+      <div class="gt-fila"><span>Etapa</span><span>Desde día</span><span>Días</span><span></span></div>
+      ${etapas.map((e,i)=>`<div class="gt-fila"><input data-i="${i}" data-k="n" value="${esc(e.n)}">
+      <input data-i="${i}" data-k="d" type="number" min="1" max="60" value="${e.d}">
+      <input data-i="${i}" data-k="t" type="number" min="1" max="60" value="${e.t}">
       <button type="button" data-del="${i}">✖</button></div>`).join('')}
-      <button type="button" id="g-add">+ Etapa</button></div>
-    <div style="overflow-x:auto" id="g-vista">${inicio?tabla():'Ingresa la fecha de llegada del material.'}</div>
-    <div style="margin-top:12px;text-align:right"><button type="button" id="g-print">🖨️ Imprimir / PDF</button> <button type="button" id="g-close">Cerrar</button></div>`;
+      <button type="button" id="g-add" style="margin-top:8px">+ Etapa</button></details>
+    <div class="gt-pie"><button type="button" id="g-close">Cerrar</button><button type="button" id="g-print">🖨️ Imprimir / PDF</button></div></div>`;
     q('#g-ini').onchange=ev=>{inicio=ev.target.value;q0();};
     dlg.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{
       const k=x.dataset.k;
@@ -17530,7 +17554,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     q('#g-print').onclick=()=>{
       if(!inicio) return;
       const w=window.open('','_blank'); if(!w){alert('Permite las ventanas emergentes para imprimir.');return;}
-      w.document.write(`<meta charset="utf-8"><title>Gantt OP ${esc(op.numero||'')}</title><style>@page{size:landscape;margin:10mm}body{font-family:Arial}</style>${tabla()}`);
+      w.document.write(`<meta charset="utf-8"><title>Gantt OP ${esc(op.numero||'')}</title><style>@page{size:landscape;margin:10mm}body{margin:0}${CSS}</style><div class="gt">${tabla()}</div>`);
       w.document.close(); w.focus(); w.print();
     };
   }
