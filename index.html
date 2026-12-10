@@ -4930,6 +4930,12 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
               Calcular automáticamente desde la guía
             </label>
           </div>
+          <div class="field">
+            <label>Entregas parciales</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="parcN" min="2" max="20" value="2" style="width:70px;"><button type="button" id="parcRepartir">Proponer fechas</button><button type="button" id="parcAdd">+ Fila</button></div>
+            <div id="parcLista"></div>
+            <small id="parcResumen" style="display:block;margin-top:4px;color:#64748b;"></small>
+          </div>
 
           <div class="form-block-title">Planta</div>
           <div class="field">
@@ -9106,6 +9112,61 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
     }
 
+    let parciales = [];
+    const hoyISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; };
+    function getParciales() { return parciales.filter(p => p.fecha || p.cant).map(p => ({ ...p })); }
+    function cargarParciales(lista) { parciales = (Array.isArray(lista) ? lista : []).map(p => ({ ...p })); pintarParciales(); setTimeout(sincronizarParciales); }
+    // La Fecha de Entrega de la OP sigue a la próxima parcial pendiente (así calendario y atrasos la respetan).
+    function sincronizarParciales() {
+      const conFecha = parciales.filter(p => p.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      if (conFecha.length) {
+        $('entrega').value = (conFecha.find(p => !p.hecha) || conFecha[conFecha.length - 1]).fecha;
+        $('entregaAuto').checked = false;
+      }
+      const total = parseFloat($('cantidadTotalManual').value) || 0;
+      const suma = parciales.reduce((t, p) => t + (parseFloat(p.cant) || 0), 0);
+      const dif = Math.round((total - suma) * 100) / 100;
+      $('parcResumen').textContent = !parciales.length ? '' : dif === 0 ? `✅ Programado el total (${total})` : dif > 0 ? `⚠️ Faltan ${dif} por programar de ${total}` : `⚠️ Hay ${-dif} de más (total ${total})`;
+    }
+    function pintarParciales() {
+      $('parcLista').innerHTML = parciales.map((p, i) => `<div data-i="${i}" style="display:flex;gap:6px;align-items:center;margin-top:6px;">
+        <b>${i + 1}</b><input data-k="cant" type="number" min="0" step="any" value="${Number(p.cant) || ''}" placeholder="Cant." style="width:80px;">
+        <input data-k="fecha" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(p.fecha) ? p.fecha : ''}">
+        <label style="display:flex;gap:4px;margin:0;"><input data-k="hecha" type="checkbox" ${p.hecha ? 'checked' : ''} style="width:auto;">Entregada</label>
+        <button type="button" data-k="quitar" title="Quitar">✕</button></div>`).join('');
+      sincronizarParciales();
+    }
+    $('parcLista').addEventListener('change', e => {
+      const fila = e.target.closest('[data-i]'), k = e.target.dataset.k;
+      if (!fila || !k) return;
+      parciales[fila.dataset.i][k] = k === 'hecha' ? e.target.checked : e.target.value;
+      sincronizarParciales();
+    });
+    $('parcLista').addEventListener('click', e => {
+      if (e.target.dataset.k !== 'quitar') return;
+      parciales.splice(e.target.closest('[data-i]').dataset.i, 1); pintarParciales();
+    });
+    $('parcAdd').addEventListener('click', () => { parciales.push({ cant: '', fecha: '', hecha: false }); pintarParciales(); });
+    $('cantidadTotalManual').addEventListener('input', sincronizarParciales);
+    // Reparte lo pendiente en días hábiles entre hoy y la fecha final.
+    $('parcRepartir').addEventListener('click', () => {
+      const hechas = parciales.filter(p => p.hecha);
+      const n = Math.min(20, Math.max(1, Math.floor(Number($('parcN').value) || 2)));
+      const final = [$('entrega').value, ...parciales.map(p => p.fecha)].filter(Boolean).sort().pop() || '';
+      const inicio = hoyISO();
+      let dias = 0;
+      while (final && sumarDiasHabiles(inicio, dias + 1) <= final) dias++;
+      if (dias < n) { alert('Pon primero una Fecha de Entrega final que deje al menos un día hábil por entrega.'); return; }
+      const resto = Math.max(0, (parseFloat($('cantidadTotalManual').value) || 0) - hechas.reduce((t, p) => t + (parseFloat(p.cant) || 0), 0));
+      const base = Math.floor(resto / n);
+      parciales = hechas.concat(Array.from({ length: n }, (_, i) => ({
+        cant: i === n - 1 ? Math.round((resto - base * (n - 1)) * 100) / 100 : base,
+        fecha: sumarDiasHabiles(inicio, Math.round(dias * (i + 1) / n)),
+        hecha: false
+      })));
+      pintarParciales();
+    });
+
     function recalcularEntregaAutomatica() {
       const guia = $('fechaGuiaMat')?.value || '';
       const plazo = Math.max(1, Math.floor(Number($('plazoProduccion')?.value) || 8));
@@ -9420,7 +9481,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       }
       $('entrega').value = '';
       $('plazoProduccion').value = 8;
-      $('entregaAuto').checked = true;
+      $('entregaAuto').checked = true; cargarParciales([]);
       $('ocCliente').value = '';
       $('contactoOP').value = '';
       $('fechaGuiaMat').value = '';
@@ -9530,6 +9591,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
         entrega: entregaInput,
         plazoProduccion: Number($('plazoProduccion').value) || 8,
         entregaAuto: $('entregaAuto').checked,
+        entregasParciales: getParciales(),
         ocCliente: $('ocCliente').value || '',
         contacto: $('contactoOP').value || '',
         fechaGuiaMat: $('fechaGuiaMat').value || '',
@@ -9661,7 +9723,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       $('cliente-input').value = o.cliente || (db.clients[0] ? `${db.clients[0].rut} - ${db.clients[0].name}` : '');
       $('entrega').value = o.entrega || '';
       $('plazoProduccion').value = Number(o.plazoProduccion) || 8;
-      $('entregaAuto').checked = false;
+      $('entregaAuto').checked = false; cargarParciales(o.entregasParciales);
       $('ocCliente').value = o.ocCliente || '';
       $('contactoOP').value = o.contacto || '';
       $('fechaGuiaMat').value = o.fechaGuiaMat || '';
@@ -9736,7 +9798,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       $('cliente-input').value = o.cliente || '';
       $('entrega').value = '';
       $('plazoProduccion').value = Number(o.plazoProduccion) || 8;
-      $('entregaAuto').checked = true;
+      $('entregaAuto').checked = true; cargarParciales([]);
       $('ocCliente').value = o.ocCliente || '';
       $('contactoOP').value = o.contacto || '';
       $('fechaGuiaMat').value = o.fechaGuiaMat || '';
