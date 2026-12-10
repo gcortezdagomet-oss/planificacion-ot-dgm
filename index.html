@@ -4930,11 +4930,26 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
               Calcular automáticamente desde la guía
             </label>
           </div>
-          <div class="field">
+          <div class="field" id="parcBloque">
+            <style>
+              #parcBloque{grid-column:1/-1;flex:0 0 100%;width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;box-sizing:border-box;}
+              #parcBloque .parc-barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#475569;}
+              #parcBloque input{width:100% !important;min-width:0;margin:0 !important;box-sizing:border-box;}
+              #parcBloque #parcN{width:72px !important;}
+              #parcBloque .parc-fila{display:grid;grid-template-columns:32px 130px 180px 120px auto;gap:10px;align-items:center;margin-top:8px;}
+              #parcBloque .parc-cab{font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-top:12px;}
+              #parcBloque .parc-ok{display:flex;gap:6px;align-items:center;margin:0;font-size:13px;text-transform:none;}
+              #parcBloque input[type=checkbox]{width:auto !important;}
+              #parcBloque .parc-fila button{justify-self:start;}
+              @media (max-width:640px){#parcBloque .parc-fila{grid-template-columns:20px 1fr 1fr;}#parcBloque .parc-cab{display:none;}}
+            </style>
             <label>Entregas parciales</label>
-            <div style="display:flex;gap:6px;"><input type="number" id="parcN" min="2" max="20" value="2" style="width:70px;"><button type="button" id="parcRepartir">Proponer fechas</button><button type="button" id="parcAdd">+ Fila</button></div>
+            <div class="parc-barra">Dividir en <input type="number" id="parcN" min="2" max="20" value="2"> entregas
+              <button type="button" id="parcRepartir" class="btn btn-primary btn-sm">Proponer fechas</button>
+              <button type="button" id="parcAdd" class="btn btn-secondary btn-sm">+ Agregar fila</button>
+            </div>
             <div id="parcLista"></div>
-            <small id="parcResumen" style="display:block;margin-top:4px;color:#64748b;"></small>
+            <small id="parcResumen" style="display:block;margin-top:8px;color:#64748b;"></small>
           </div>
 
           <div class="form-block-title">Planta</div>
@@ -9126,14 +9141,14 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       const total = parseFloat($('cantidadTotalManual').value) || 0;
       const suma = parciales.reduce((t, p) => t + (parseFloat(p.cant) || 0), 0);
       const dif = Math.round((total - suma) * 100) / 100;
-      $('parcResumen').textContent = !parciales.length ? '' : dif === 0 ? `✅ Programado el total (${total})` : dif > 0 ? `⚠️ Faltan ${dif} por programar de ${total}` : `⚠️ Hay ${-dif} de más (total ${total})`;
+      $('parcResumen').textContent = !parciales.length ? '' : dif === 0 ? `✅ Programado el total (${total})` : dif > 0 ? `⚠️ Por programar: ${dif} de ${total}` : `⚠️ Hay ${-dif} de más (total ${total})`;
     }
     function pintarParciales() {
-      $('parcLista').innerHTML = parciales.map((p, i) => `<div data-i="${i}" style="display:flex;gap:6px;align-items:center;margin-top:6px;">
-        <b>${i + 1}</b><input data-k="cant" type="number" min="0" step="any" value="${Number(p.cant) || ''}" placeholder="Cant." style="width:80px;">
+      $('parcLista').innerHTML = (parciales.length ? '<div class="parc-fila parc-cab"><span>N°</span><span>Cantidad</span><span>Fecha</span><span>Estado</span><span></span></div>' : '') + parciales.map((p, i) => `<div class="parc-fila" data-i="${i}">
+        <b>${i + 1}</b><input data-k="cant" type="number" min="0" step="any" value="${Number(p.cant) || ''}" placeholder="Cant.">
         <input data-k="fecha" type="date" value="${/^\d{4}-\d{2}-\d{2}$/.test(p.fecha) ? p.fecha : ''}">
-        <label style="display:flex;gap:4px;margin:0;"><input data-k="hecha" type="checkbox" ${p.hecha ? 'checked' : ''} style="width:auto;">Entregada</label>
-        <button type="button" data-k="quitar" title="Quitar">✕</button></div>`).join('');
+        <label class="parc-ok"><input data-k="hecha" type="checkbox" ${p.hecha ? 'checked' : ''}> Entregada</label>
+        <button type="button" data-k="quitar" class="btn btn-danger btn-sm" title="Quitar">✕</button></div>`).join('');
       sincronizarParciales();
     }
     $('parcLista').addEventListener('change', e => {
