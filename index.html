@@ -9122,7 +9122,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       while (restantes > 0) {
         d.setDate(d.getDate() + 1);
         const diaSemana = d.getDay();
-        if (diaSemana !== 0 && diaSemana !== 6) restantes--;
+        if (diaSemana !== 0 && diaSemana !== 6 && !getFeriadoCL(`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`)) restantes--;
       }
       return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
     }
@@ -10406,6 +10406,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
                   <button class="btn btn-secondary btn-sm row-menu-item" onclick="editOP('${o.id}')" title="Editar OP"><svg class="ui-icon" aria-hidden="true"><use href="#ico-edit"/></svg> Editar</button>
                   <button class="btn btn-secondary btn-sm row-menu-item" onclick="abrirEvidenciasOP('${o.id}')" title="Escanear OP terminada y agregar fotos"><svg class="ui-icon" aria-hidden="true"><use href="#ico-camera"/></svg> Evidencias</button>
                   ${window.dagometCurrentProfile?.rol === 'admin' ? `<button class="btn btn-secondary btn-sm row-menu-item" onclick="abrirCorreoTerminoOP('${o.id}')" title="Avisar término al cliente (correo / Teams)"><svg class="ui-icon" aria-hidden="true"><use href="#ico-mail"/></svg> Avisar término</button>` : ''}
+                  <button class="btn btn-secondary btn-sm row-menu-item" onclick="abrirGanttOP('${o.id}')" title="Carta Gantt de la OP">📊 Gantt</button>
                   <button class="btn btn-secondary btn-sm row-menu-item" onclick="duplicateOP('${o.id}')" title="Duplicar OP"><svg class="ui-icon" aria-hidden="true"><use href="#ico-copy"/></svg> Duplicar</button>
                     ${(() => {
                       const nFotos = getTotalFotosLiberacion(o);
@@ -17475,6 +17476,65 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
   document.addEventListener('click', e => {
     document.querySelectorAll('details.row-menu[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
   });
+</script>
+<script>
+/* ===== Carta Gantt por OP ===== */
+(function(){
+  let op=null, etapas=[], inicio='', dlg=null;
+  const f=iso=>iso?iso.split('-').reverse().slice(0,2).join('/'):'—';
+  const q=s=>dlg.querySelector(s);
+  window.abrirGanttOP=function(id){
+    op=(db.ots||[]).find(o=>String(o.id)===String(id)); if(!op) return;
+    const total=Number(op.plazoProduccion)||8, corte=Math.min(3,total);
+    inicio=op.fechaGuiaMat||'';
+    etapas=[{n:'Corte de material',d:1,t:corte}];
+    if(total>corte) etapas.push({n:op.area||'Fabricación',d:corte+1,t:total-corte});
+    if(!dlg){
+      dlg=document.createElement('dialog');
+      dlg.style.cssText='width:min(900px,96vw);border:0;border-radius:12px;padding:16px;background:#fff;color:#111';
+      document.body.appendChild(dlg);
+    }
+    pintar(); dlg.showModal();
+  };
+  function tabla(){
+    const fin=Math.max(1,...etapas.map(e=>e.d+e.t-1));
+    const dias=[]; for(let i=1;i<=fin;i++) dias.push(sumarDiasHabiles(inicio,i));
+    const c='border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:12px';
+    const termino=dias[fin-1], tarde=op.entrega&&termino>op.entrega;
+    return `<h3 style="margin:0 0 4px">Carta Gantt · OP ${esc(op.numero||'—')} · ${esc(op.cliente||'')}</h3>
+    <div style="font-size:13px;margin-bottom:8px">Llegada material: <b>${f(inicio)}</b> · Término plan: <b>${f(termino)}</b> · Entrega OP: <b>${f(op.entrega)}</b>${op.fechaTermino?` · Término real: <b>${f(op.fechaTermino)}</b>`:''}
+    ${tarde?'<div style="color:#b91c1c;font-weight:700">⚠ El plan termina después de la fecha de entrega</div>':''}</div>
+    <table style="border-collapse:collapse;width:100%"><tr><th style="${c}">Etapa</th>${dias.map((d,i)=>`<th style="${c}">Día ${i+1}<br>${f(d)}</th>`).join('')}</tr>
+    ${etapas.map(e=>`<tr><td style="${c};text-align:left">${esc(e.n)}</td>${dias.map((d,i)=>`<td style="${c};${i+1>=e.d&&i+1<e.d+e.t?'background:#ea580c;-webkit-print-color-adjust:exact;print-color-adjust:exact':''}"></td>`).join('')}</tr>`).join('')}</table>`;
+  }
+  function pintar(){
+    q0();
+  }
+  function q0(){
+    dlg.innerHTML=`<label style="font-size:13px">Llegada de material <input type="date" id="g-ini" value="${esc(inicio)}"></label>
+    <div style="margin:8px 0">${etapas.map((e,i)=>`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px;font-size:13px">
+      <input data-i="${i}" data-k="n" value="${esc(e.n)}" style="width:190px">
+      desde día <input data-i="${i}" data-k="d" type="number" min="1" max="60" value="${e.d}" style="width:60px">
+      duración <input data-i="${i}" data-k="t" type="number" min="1" max="60" value="${e.t}" style="width:60px">
+      <button type="button" data-del="${i}">✖</button></div>`).join('')}
+      <button type="button" id="g-add">+ Etapa</button></div>
+    <div style="overflow-x:auto" id="g-vista">${inicio?tabla():'Ingresa la fecha de llegada del material.'}</div>
+    <div style="margin-top:12px;text-align:right"><button type="button" id="g-print">🖨️ Imprimir / PDF</button> <button type="button" id="g-close">Cerrar</button></div>`;
+    q('#g-ini').onchange=ev=>{inicio=ev.target.value;q0();};
+    dlg.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{
+      const k=x.dataset.k;
+      etapas[x.dataset.i][k]=k==='n'?x.value:Math.min(60,Math.max(1,Math.floor(Number(x.value))||1)); q0();});
+    dlg.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{etapas.splice(x.dataset.del,1);q0();});
+    q('#g-add').onclick=()=>{const u=etapas[etapas.length-1];etapas.push({n:'Nueva etapa',d:u?u.d+u.t:1,t:1});q0();};
+    q('#g-close').onclick=()=>dlg.close();
+    q('#g-print').onclick=()=>{
+      if(!inicio) return;
+      const w=window.open('','_blank'); if(!w){alert('Permite las ventanas emergentes para imprimir.');return;}
+      w.document.write(`<meta charset="utf-8"><title>Gantt OP ${esc(op.numero||'')}</title><style>@page{size:landscape;margin:10mm}body{font-family:Arial}</style>${tabla()}`);
+      w.document.close(); w.focus(); w.print();
+    };
+  }
+})();
 </script>
 </body>
 </html>
