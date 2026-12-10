@@ -17629,12 +17629,63 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 
   window.abrirGanttOP=function(id){
     op=(db.ots||[]).find(o=>String(o.id)===String(id)); if(!op) return;
-    inicio=d10(op.fechaGuiaMat); entrega=d10(op.entrega);
-    let total=Number(op.plazoProduccion)||8;
-    if(inicio&&entrega&&entrega>inicio){ total=1; while(total<60&&sumarDiasHabiles(inicio,total+1)<=entrega) total++; }
-    // Solo la etapa (área) que tiene la OP; no se agrega corte si la OT no lo tiene.
-    // Otras etapas se pueden sumar a mano con "+ Etapa".
-    etapas=[{n:op.area||'Fabricación',d:1,t:total}];
+    // Partes de la OP: todas las OP con el mismo N° (sin anuladas). Cada parte es una etapa.
+    const numKey=String(op.numero||'').trim().toUpperCase();
+    let partes=numKey?(db.ots||[]).filter(o=>String(o.numero||'').trim().toUpperCase()===numKey&&String(o.estadoOp||'').toUpperCase()!=='ANULADA'):[];
+    if(!partes.includes(op)) partes.unshift(op);
+    const nat=(x,y)=>String(x.parteOp||'').localeCompare(String(y.parteOp||''),'es',{numeric:true,sensitivity:'base'});
+    partes=[...partes].sort(nat);
+    const ventana=o=>{
+      const ini=d10(o.fechaGuiaMat), ent=d10(o.entrega);
+      let t=Number(o.plazoProduccion)||8;
+      if(ini&&ent&&ent>ini){ t=1; while(t<60&&sumarDiasHabiles(ini,t+1)<=ent) t++; }
+      return {ini,ent,t};
+    };
+    const vs=partes.map(ventana);
+    inicio=vs.map(v=>v.ini).filter(Boolean).sort()[0]||'';
+    entrega=vs.map(v=>v.ent).filter(Boolean).sort().pop()||'';
+    const nombre=o=>{const pt=String(o.parteOp||'').trim(), ar=String(o.area||'').trim()||'Fabricación'; return partes.length>1&&pt?`${pt} · ${ar}`:ar;};
+    const offset=s=>{ if(!inicio||!s||s<=inicio) return 1; let k=1; while(k<60&&sumarDiasHabiles(inicio,k+1)<=s) k++; return sumarDiasHabiles(inicio,k)<s?k+1:k; };
+    // ---- Etapas automáticas de la OP ----
+    // 1) Cada parte (mismo N° de OP) es una etapa, nombrada por su área.
+    // 2) Si la OP tiene soldadura = SI, se agregan sus etapas del seguimiento que aún no tengan una OP derivada:
+    //    Soldadura y Recilindrado (en ese orden, después del cilindrado).
+    // 3) Si alguna parte lleva ensayo, se agrega la etapa Ensayos al final.
+    const areaDe=o=>String(o.area||'').trim().toUpperCase();
+    const tipoDe=o=>areaDe(o)==='SOLDADURA'?'sol':(areaDe(o)==='RECILINDRADO DE PLANCHAS'?'rec':'base');
+    const llevaSold=o=>String(o.soldadura||'NO').trim().toUpperCase()==='SI';
+    const llevaEns=o=>!!(o.soldaduraSeguimiento&&o.soldaduraSeguimiento.llevaEnsayo);
+    const hayDer=t=>partes.some(o=>tipoDe(o)===t);
+    const pref=o=>{const pt=String(o.parteOp||'').trim(); return partes.length>1&&pt?pt+' · ':'';};
+    const RANGO={base:0,sol:1,rec:2};
+    let unidades=[];
+    partes.forEach((o,i)=>{
+      const t=tipoDe(o);
+      unidades.push({n:nombre(o),p:i,k:RANGO[t]});
+      if(t==='base'&&llevaSold(o)){
+        if(!hayDer('sol')) unidades.push({n:pref(o)+'Soldadura',p:i,k:1});
+        if(!hayDer('rec')) unidades.push({n:pref(o)+'Recilindrado',p:i,k:2});
+      }
+    });
+    const iEns=partes.findIndex(llevaEns);
+    if(iEns>=0) unidades.push({n:'Ensayos',p:iEns,k:3});
+    unidades=unidades.map((u,i)=>({...u,i})).sort((x,y)=>x.k-y.k||x.i-y.i);   // orden de proceso (estable)
+
+    // Reparte las etapas una tras otra dentro de la ventana [d0, d0+total-1] (días hábiles).
+    const reparto=(us,d0,total)=>{
+      const n=us.length;
+      us.forEach((u,i)=>{ const a=Math.floor(i*total/n), z=Math.floor((i+1)*total/n); u.d=d0+a; u.t=Math.max(1,z-a); });
+    };
+    const mismas=partes.length>1&&vs.every(v=>v.ini===vs[0].ini&&v.ent===vs[0].ent);
+    if(mismas){
+      // Todas las partes con las mismas fechas: todas las etapas se reparten dentro del mismo plazo.
+      reparto(unidades,1,vs[0].t);
+    } else {
+      // Cada parte con sus propias fechas (llegada de material y entrega): sus etapas se reparten en su ventana.
+      const grupos={}; unidades.forEach(u=>{(grupos[u.p]=grupos[u.p]||[]).push(u);});
+      Object.keys(grupos).forEach(p=>reparto(grupos[p],offset(vs[p].ini),vs[p].t));
+    }
+    etapas=unidades.map(u=>({n:u.n,d:u.d,t:u.t}));
     if(!dlg){
       dlg=document.createElement('dialog'); dlg.id='gt-dlg'; dlg.className='gt';
       const st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
