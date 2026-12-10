@@ -10345,7 +10345,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       const elegidas = db.ots.filter(o => opsSeleccion.has(String(o.id)));
       if (!elegidas.length) return;
       const lista = elegidas.map(o => `OP ${o.numero || 'Sin N°'}`).join(', ');
-      if (!confirm(`Se crearán ${elegidas.length} copia(s) exacta(s), con el mismo N° de OP:\n\n${lista}\n\n¿Continuar?`)) return;
+      if (!confirm(`Se crearán ${elegidas.length} copia(s) con el mismo N° de OP y en estado EN CURSO:\n\n${lista}\n\n¿Continuar?`)) return;
       const usados = new Set(db.ots.map(o => String(o.id)));
       let base = Date.now();
       elegidas.forEach(o => {
@@ -10353,9 +10353,14 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
         let nid; do { nid = String(base++); } while (usados.has(nid));
         usados.add(nid);
         copia.id = nid;
+        // La copia queda EN CURSO para distinguirla de la original.
+        copia.estadoOp = 'EN CURSO';
+        copia.motivoPausa = ''; copia.fechaReanudacionEstimada = '';
+        copia.fechaTermino = ''; copia.horaTermino = '';
+        if ('terminadoPor' in copia) copia.terminadoPor = '';
         const pos = db.ots.indexOf(o);
         db.ots.splice(pos + 1, 0, copia);
-        registrarAuditoria('DUPLICAR OP', `Copia exacta de OP N° ${o.numero || '-'} · ${o.cliente || 'Sin cliente'}`, o.numero || '');
+        registrarAuditoria('DUPLICAR OP', `Copia (EN CURSO) de OP N° ${o.numero || '-'} · ${o.cliente || 'Sin cliente'}`, o.numero || '');
       });
       saveDB();
       toggleSeleccionOPs(false);
@@ -17627,10 +17632,9 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     inicio=d10(op.fechaGuiaMat); entrega=d10(op.entrega);
     let total=Number(op.plazoProduccion)||8;
     if(inicio&&entrega&&entrega>inicio){ total=1; while(total<60&&sumarDiasHabiles(inicio,total+1)<=entrega) total++; }
-    const corte=Math.min(3,total);
-    const soloCorte=/CORTE/i.test(op.area||'');
-    etapas=[{n:soloCorte?op.area:'Corte de material',d:1,t:soloCorte?total:corte}];
-    if(!soloCorte&&total>corte) etapas.push({n:op.area||'Fabricación',d:corte+1,t:total-corte});
+    // Solo la etapa (área) que tiene la OP; no se agrega corte si la OT no lo tiene.
+    // Otras etapas se pueden sumar a mano con "+ Etapa".
+    etapas=[{n:op.area||'Fabricación',d:1,t:total}];
     if(!dlg){
       dlg=document.createElement('dialog'); dlg.id='gt-dlg'; dlg.className='gt';
       const st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
@@ -17651,8 +17655,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     const termino=hab[fin-1];
     const ultimo=[termino,entrega,inicio].filter(Boolean).sort().pop();
     const cal=[]; for(let s=inicio;s<=ultimo&&cal.length<400;s=mas(s,1)) cal.push(s);
-    const completo=cal.length<=35;                       // si es muy largo, solo días hábiles
-    const cols=completo?cal:cal.filter(habil);
+    const cols=cal.filter(habil);                         // solo días hábiles (sin fines de semana ni feriados)
     const denso=cols.length>24;
     const idx={}; cols.forEach((s,i)=>{idx[s]=i;});
     const cls=s=>[!habil(s)?'gt-off':'',s===inicio?'gt-ini':'',s===entrega?'gt-ent':''].join(' ').trim();
@@ -17681,7 +17684,6 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       <div class="gt-scroll"><table class="gt-t" style="min-width:${170+cols.length*30}px"><colgroup><col style="width:170px"></colgroup>
         <thead><tr><th class="gt-n">Etapa</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
       <div class="gt-leyenda"><span><i style="background:#e75d0d;border-color:#e75d0d"></i>Etapa</span>
-        <span><i style="background:#fcfcfd"></i>${completo?'Fin de semana / feriado':'Solo se muestran días hábiles'}</span>
         <span><i style="background:#eef2ff"></i>Llegada material</span><span><i style="background:#fff7ed"></i>Entrega OP</span></div>
       <div class="gt-pie"><div><b>${fin}</b> día(s) hábil(es) planificados</div>
         ${tarde?`<div><b>${atraso}</b> día(s) hábil(es) de atraso</div>`:(entrega?`<div><b>${holg}</b> día(s) hábil(es) de holgura</div>`:'')}</div>
