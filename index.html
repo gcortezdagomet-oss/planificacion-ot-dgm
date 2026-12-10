@@ -9666,7 +9666,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
           // saveOP reconstruye la OP desde el formulario: se conserva la marca de aviso de término.
           // También los datos y fotos de liberación (QR del trabajador y manuales).
           const prevOP = db.ots[idx] || {};
-          ['avisoTermino', 'liberadoPor', 'liberadoEn', 'fotosLiberacionPaths', 'fotoLiberacionPath', 'fotosLiberacionManual', 'entregaOriginal', 'historialEntrega', 'asigTrabajador', 'asigPor', 'asigFecha', 'asigHora', 'iniciadaPor', 'iniciadaEn']
+          ['ganttGuardado', 'avisoTermino', 'liberadoPor', 'liberadoEn', 'fotosLiberacionPaths', 'fotoLiberacionPath', 'fotosLiberacionManual', 'entregaOriginal', 'historialEntrega', 'asigTrabajador', 'asigPor', 'asigFecha', 'asigHora', 'iniciadaPor', 'iniciadaEn']
             .forEach(k => { if (prevOP[k] !== undefined) opData[k] = prevOP[k]; });
           db.ots[idx] = opData;
         }
@@ -17558,7 +17558,7 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 <script>
 /* ===== Carta Gantt por OP ===== */
 (function(){
-  let op=null, etapas=[], inicio='', entrega='', dlg=null;
+  let op=null, etapas=[], inicio='', entrega='', dlg=null, partesG=[];
   const FUENTE="'Inter',system-ui,-apple-system,'Segoe UI',Arial,sans-serif";
   const CSS=`
 .gt,.gt *{font-family:${FUENTE};box-sizing:border-box;letter-spacing:0}
@@ -17686,6 +17686,10 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       Object.keys(grupos).forEach(p=>reparto(grupos[p],offset(vs[p].ini),vs[p].t));
     }
     etapas=unidades.map(u=>({n:u.n,d:u.d,t:u.t}));
+    // Si ya se ajustó antes esta carta, se usa lo guardado (el más reciente) en vez del cálculo automático.
+    partesG=partes;
+    const gg=partes.map(o=>o.ganttGuardado).filter(g=>g&&Array.isArray(g.etapas)&&g.etapas.length).sort((a,b)=>(b.ts||0)-(a.ts||0))[0];
+    if(gg){ etapas=gg.etapas.map(e=>({n:String(e.n||''),d:Number(e.d)||1,t:Number(e.t)||1})); if(gg.inicio) inicio=gg.inicio; }
     if(!dlg){
       dlg=document.createElement('dialog'); dlg.id='gt-dlg'; dlg.className='gt';
       const st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
@@ -17694,6 +17698,19 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
     dlg.innerHTML='';
     pintar(); dlg.showModal();
   };
+
+  // Guarda los ajustes de la carta en todas las partes de la OP (se sincroniza como el resto de la base).
+  function guardar(){
+    if(window.dagometCurrentProfile&&window.dagometCurrentProfile.rol==='read_only') return;
+    const g={ts:Date.now(),inicio,etapas:etapas.map(e=>({n:e.n,d:e.d,t:e.t}))};
+    partesG.forEach(o=>{o.ganttGuardado=g;});
+    try{saveDB();}catch(e){console.error('No se pudo guardar la carta Gantt',e);}
+  }
+  function restablecer(){
+    partesG.forEach(o=>{delete o.ganttGuardado;});
+    try{saveDB();}catch(e){}
+    const id=op.id; dlg.close(); window.abrirGanttOP(id);
+  }
 
   function tabla(){
     const encabezado=sub=>`<div class="gt-head"><div class="gt-marca"><img src="${IMG_LOGO2}" onerror="this.style.display='none'">
@@ -17751,14 +17768,15 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       <input data-i="${i}" data-k="d" type="number" min="1" max="60" value="${e.d}">
       <input data-i="${i}" data-k="t" type="number" min="1" max="60" value="${e.t}">
       <button type="button" data-del="${i}">✖</button></div>`).join('')}
-      <button type="button" id="g-add" style="margin-top:8px">+ Etapa</button></details>
+      <button type="button" id="g-add" style="margin-top:8px">+ Etapa</button> <button type="button" id="g-reset" style="margin-top:8px" title="Vuelve al cálculo automático de etapas y plazos">↺ Restablecer automático</button></details>
     <div class="gt-botones"><button type="button" id="g-close">Cerrar</button><button type="button" id="g-print">🖨️ Imprimir / PDF</button></div></div>`;
-    q('#g-ini').onchange=ev=>{inicio=ev.target.value;pintar();};
+    q('#g-ini').onchange=ev=>{inicio=ev.target.value;guardar();pintar();};
     dlg.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{
       const k=x.dataset.k;
-      etapas[x.dataset.i][k]=k==='n'?x.value:Math.min(60,Math.max(1,Math.floor(Number(x.value))||1)); pintar();});
-    dlg.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{etapas.splice(x.dataset.del,1);pintar();});
-    q('#g-add').onclick=()=>{const u=etapas[etapas.length-1];etapas.push({n:'Nueva etapa',d:u?u.d+u.t:1,t:1});pintar();};
+      etapas[x.dataset.i][k]=k==='n'?x.value:Math.min(60,Math.max(1,Math.floor(Number(x.value))||1)); guardar(); pintar();});
+    dlg.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{etapas.splice(x.dataset.del,1);guardar();pintar();});
+    q('#g-add').onclick=()=>{const u=etapas[etapas.length-1];etapas.push({n:'Nueva etapa',d:u?u.d+u.t:1,t:1});guardar();pintar();};
+    q('#g-reset').onclick=()=>{ if(confirm('¿Volver al cálculo automático? Se pierden los ajustes guardados de esta carta.')) restablecer(); };
     q('#g-close').onclick=()=>dlg.close();
     q('#g-print').onclick=()=>{
       if(!inicio) return;
