@@ -17480,34 +17480,80 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
 <script>
 /* ===== Carta Gantt por OP ===== */
 (function(){
-  let op=null, etapas=[], inicio='', dlg=null;
-  const CSS=`.gt{font-family:Segoe UI,Arial,sans-serif;color:#0f172a}
-.gt-head{background:#1e3a5f;color:#fff;padding:14px 18px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.gt-head b{display:block;font-size:17px}.gt-head span{font-size:13px;opacity:.85}
-.gt-body{padding:14px 18px}
-.gt-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.gt-chip{border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;font-size:11px;color:#64748b}
-.gt-chip b{display:block;font-size:15px;color:#0f172a}
-.gt-alerta{color:#b91c1c;font-weight:700;font-size:13px;margin-bottom:8px}
-.gt table.gt-t{border-collapse:collapse;width:100%;min-width:0}
-.gt .gt-t th,.gt .gt-t td{border:0;border-bottom:1px solid #e2e8f0;border-left:1px solid #f1f5f9;padding:8px 0;text-align:center;font-size:12px;background:none;text-transform:none}
-.gt .gt-t .gt-n{text-align:left;padding-right:12px;white-space:nowrap;font-weight:600}
-.gt-bar{height:16px;background:#ea580c;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.gt-a{border-radius:8px 0 0 8px;margin-left:4px}.gt-z{border-radius:0 8px 8px 0;margin-right:4px}
-#gt-dlg{width:min(760px,96vw);max-height:92vh;overflow:auto;border:0;border-radius:14px;padding:0;background:#fff}
+  let op=null, etapas=[], inicio='', entrega='', dlg=null;
+  const FUENTE="'Inter',system-ui,-apple-system,'Segoe UI',Arial,sans-serif";
+  const CSS=`
+.gt,.gt *{font-family:${FUENTE};box-sizing:border-box;letter-spacing:0}
+.gt{color:#1e293b;font-size:12px;line-height:1.4;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.gt-page{padding:20px 26px;display:flex;flex-direction:column;gap:14px}
+.gt-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-bottom:2px solid #f1f5f9;padding-bottom:12px}
+.gt-marca{display:flex;align-items:center;gap:14px}
+.gt-marca img{height:48px;width:auto;max-width:150px;object-fit:contain}
+.gt-tit{font-size:16px;font-weight:800;color:#263581}
+.gt-sub{font-size:11px;color:#64748b;font-weight:600}
+.gt-gen{text-align:right;font-size:10px;color:#94a3b8}
+.gt-resumen{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gt-resumen>.gt-rt{font-weight:800;color:#334155}
+.gt-pill{display:inline-flex;align-items:center;gap:5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:999px;padding:5px 9px;font-size:12px;color:#334155}
+.gt-pill b{font-weight:800;color:#1e293b}
+.gt-pill.gt-mal{background:#fef2f2;border-color:#fecaca;color:#b91c1c}.gt-pill.gt-mal b{color:#b91c1c}
+.gt-alerta{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:7px 10px;font-weight:700;font-size:12px}
+.gt-scroll{overflow-x:auto}
+.gt .gt-t{width:100%;border-collapse:collapse;table-layout:fixed;margin:0}
+.gt .gt-t th{padding:7px 2px;text-align:center;font-size:10px;font-weight:700;text-transform:uppercase;color:#64748b;background:#f8fafc;border:0;border-bottom:2px solid #cbd5e1;border-left:1px solid #eef2f6;line-height:1.25;letter-spacing:0}
+.gt .gt-t th small{display:block;font-size:9px;font-weight:600;color:#94a3b8}
+.gt .gt-t td{padding:8px 0;height:32px;text-align:center;vertical-align:middle;font-size:12px;color:#1e293b;background:#fff;border:0;border-bottom:1px solid #e2e8f0;border-left:1px solid #f1f5f9}
+.gt .gt-t tr:hover td{background:#fff}
+.gt .gt-t .gt-n{width:170px;text-align:left;padding:7px 9px;border-left:0;font-weight:700;text-transform:uppercase;white-space:normal;word-break:break-word}
+.gt .gt-t th.gt-n{font-size:10px;color:#64748b}
+.gt .gt-t th.gt-off,.gt .gt-t td.gt-off{background:#f1f5f9}
+.gt .gt-t th.gt-off,.gt .gt-t th.gt-off small{color:#94a3b8}
+.gt .gt-t th.gt-ini{box-shadow:inset 0 -3px 0 #263581;color:#263581}
+.gt .gt-t td.gt-ini{background:#eef2ff}
+.gt .gt-t th.gt-ent{box-shadow:inset 0 -3px 0 #e75d0d;color:#e75d0d}
+.gt .gt-t td.gt-ent{background:#fff7ed}
+.gt .gt-t th.gt-ini small,.gt .gt-t th.gt-ent small{color:inherit}
+.gt .gt-t th .gt-v{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:9px;white-space:nowrap}
+.gt-bar{height:14px;background:#e75d0d}
+.gt-bar.gt-a{border-radius:7px 0 0 7px;margin-left:3px}
+.gt-bar.gt-z{border-radius:0 7px 7px 0;margin-right:3px}
+.gt-bar.gt-a.gt-z{border-radius:7px}
+.gt-bar.gt-pausa{height:4px;background:#f5b78f}
+.gt-leyenda{display:flex;flex-wrap:wrap;gap:16px;font-size:10px;color:#64748b;font-weight:600}
+.gt-leyenda span{display:inline-flex;align-items:center;gap:6px}
+.gt-leyenda i{display:inline-block;width:14px;height:10px;border-radius:3px;border:1px solid #e2e8f0}
+.gt-pie{display:flex;justify-content:flex-end;gap:24px;padding-top:10px;border-top:1px solid #f1f5f9;font-size:11px;color:#334155}
+#gt-dlg{width:min(1000px,96vw);max-height:92vh;overflow:auto;border:0;border-radius:14px;padding:0;background:#fff;color:#1e293b}
 #gt-dlg::backdrop{background:rgba(15,23,42,.55)}
-#gt-dlg details{margin-top:14px;font-size:13px}#gt-dlg summary{cursor:pointer;font-weight:600}
-#gt-dlg input{width:100%;min-width:0;height:32px;min-height:0;margin:0;padding:4px 8px;font-size:13px;box-sizing:border-box}
-.gt-fila{display:grid;grid-template-columns:1fr 70px 70px 32px;gap:6px;margin-top:6px;align-items:center}
-#gt-dlg button{height:32px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer;padding:0 12px}
-#gt-dlg #g-print{background:#ea580c;border-color:#ea580c;color:#fff;font-weight:600}
-.gt-pie{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}`;
+.gt-ajuste{border-top:2px solid #f1f5f9;padding:12px 26px 20px;font-size:12px}
+.gt-ajuste summary{cursor:pointer;font-weight:700;color:#263581;font-size:12px}
+.gt-ajuste .gt-lbl{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase}
+#gt-dlg input{background:#fff !important;color:#1e293b !important;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;width:100%;min-width:0;height:32px;margin:0;padding:4px 8px;font-size:12px}
+#gt-dlg input[type=date]{width:auto;text-transform:none}
+.gt-fila{display:grid;grid-template-columns:1fr 90px 90px 32px;gap:6px;margin-top:6px;align-items:center;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase}
+#gt-dlg button{height:32px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;cursor:pointer;padding:0 12px;font-size:12px;font-weight:600}
+#gt-dlg #g-print{background:#e75d0d;border-color:#e75d0d;color:#fff}
+.gt-botones{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media print{.gt .gt-t{min-width:0 !important}}`;
+
+  /* ---- fechas (misma regla que sumarDiasHabiles: lun-vie sin feriados) ---- */
+  const p2=n=>String(n).padStart(2,'0');
+  const toISO=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
+  const aFecha=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d);};
+  const mas=(s,n)=>{const d=aFecha(s);d.setDate(d.getDate()+n);return toISO(d);};
+  const habil=s=>{const w=aFecha(s).getDay();return w!==0&&w!==6&&!getFeriadoCL(s);};
+  const d10=s=>String(s||'').slice(0,10);
   const f=iso=>iso?iso.split('-').reverse().slice(0,2).join('/'):'—';
+  const DIAS=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+  const generado=()=>{try{return formatDateWithDayUpper(todayKey());}catch(e){return new Date().toLocaleDateString('es-CL');}};
   const q=s=>dlg.querySelector(s);
+
   window.abrirGanttOP=function(id){
     op=(db.ots||[]).find(o=>String(o.id)===String(id)); if(!op) return;
-    const total=Number(op.plazoProduccion)||8, corte=Math.min(3,total);
-    inicio=op.fechaGuiaMat||'';
+    inicio=d10(op.fechaGuiaMat); entrega=d10(op.entrega);
+    let total=Number(op.plazoProduccion)||8;
+    if(inicio&&entrega&&entrega>inicio){ total=1; while(total<60&&sumarDiasHabiles(inicio,total+1)<=entrega) total++; }
+    const corte=Math.min(3,total);
     const soloCorte=/CORTE/i.test(op.area||'');
     etapas=[{n:soloCorte?op.area:'Corte de material',d:1,t:soloCorte?total:corte}];
     if(!soloCorte&&total>corte) etapas.push({n:op.area||'Fabricación',d:corte+1,t:total-corte});
@@ -17516,46 +17562,87 @@ html.dagomet-dark .cal-op-chip.pausa { background: rgba(251,191,36,.14); }
       const st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
       document.body.appendChild(dlg);
     }
+    dlg.innerHTML='';
     pintar(); dlg.showModal();
   };
+
   function tabla(){
+    const encabezado=sub=>`<div class="gt-head"><div class="gt-marca"><img src="${IMG_LOGO2}" onerror="this.style.display='none'">
+      <div><div class="gt-tit">Carta Gantt · OP ${esc(op.numero||'—')}</div><div class="gt-sub">${esc(op.cliente||'')}</div></div></div>
+      <div class="gt-gen">Generado el ${esc(generado())}</div></div>${sub||''}`;
+    if(!inicio) return `<div class="gt-page">${encabezado('<div class="gt-alerta">Ingresa la fecha de llegada del material para generar la carta.</div>')}</div>`;
+
     const fin=Math.max(1,...etapas.map(e=>e.d+e.t-1));
-    const dias=[]; for(let i=1;i<=fin;i++) dias.push(sumarDiasHabiles(inicio,i));
-    const termino=dias[fin-1], tarde=op.entrega&&termino>op.entrega;
-    const chip=(t,v)=>`<div class="gt-chip">${t}<b>${f(v)}</b></div>`;
-    return `<div class="gt-head"><b>Carta Gantt · OP ${esc(op.numero||'—')}</b><span>${esc(op.cliente||'')}</span></div>
-    <div class="gt-body"><div class="gt-chips">${chip('Llegada material',inicio)}${chip('Término plan',termino)}${chip('Entrega OP',op.entrega)}${op.fechaTermino?chip('Término real',op.fechaTermino):''}</div>
-    ${tarde?'<div class="gt-alerta">⚠ El plan termina después de la fecha de entrega</div>':''}
-    <div style="overflow-x:auto"><table class="gt-t"><tr><th class="gt-n">Etapa</th>${dias.map(d=>`<th>${f(d)}</th>`).join('')}</tr>
-    ${etapas.map(e=>`<tr><td class="gt-n">${esc(e.n)}</td>${dias.map((d,i)=>{const n=i+1,z=e.d+e.t-1;return `<td>${n>=e.d&&n<=z?`<div class="gt-bar ${n===e.d?'gt-a':''} ${n===z?'gt-z':''}"></div>`:''}</td>`;}).join('')}</tr>`).join('')}</table></div></div>`;
+    const hab=[]; for(let i=1;i<=fin;i++) hab.push(sumarDiasHabiles(inicio,i));
+    const termino=hab[fin-1];
+    const ultimo=[termino,entrega,inicio].filter(Boolean).sort().pop();
+    const cal=[]; for(let s=inicio;s<=ultimo&&cal.length<400;s=mas(s,1)) cal.push(s);
+    const completo=cal.length<=35;                       // si es muy largo, solo días hábiles
+    const cols=completo?cal:cal.filter(habil);
+    const denso=cols.length>24;
+    const idx={}; cols.forEach((s,i)=>{idx[s]=i;});
+    const cls=s=>[!habil(s)?'gt-off':'',s===inicio?'gt-ini':'',s===entrega?'gt-ent':''].join(' ').trim();
+    const tarde=!!entrega&&termino>entrega;
+    let holg=0,atraso=0;
+    if(entrega&&entrega>termino){ for(let s=mas(termino,1);s<=entrega;s=mas(s,1)) if(habil(s)) holg++; }
+    if(tarde){ for(let s=mas(entrega,1);s<=termino;s=mas(s,1)) if(habil(s)) atraso++; }
+
+    const pill=(t,v,x)=>`<span class="gt-pill ${x||''}">${t} <b>${f(v)}</b></span>`;
+    const resumen=`<div class="gt-resumen"><span class="gt-rt">Fechas clave:</span>${pill('Llegada material',inicio)}${pill('Término plan',termino,tarde?'gt-mal':'')}${pill('Entrega OP',entrega)}${op.fechaTermino?pill('Término real',d10(op.fechaTermino)):''}</div>`;
+
+    const th=cols.map(s=>{
+      const fer=getFeriadoCL(s);
+      return `<th class="${cls(s)}" title="${fer?'Feriado: '+esc(fer):''}">${denso?`<span class="gt-v">${f(s)}</span>`:`<small>${DIAS[aFecha(s).getDay()]}</small>${f(s)}`}</th>`;
+    }).join('');
+    const filas=etapas.map(e=>{
+      const a=idx[hab[e.d-1]], z=idx[hab[e.d+e.t-2]];
+      return `<tr><td class="gt-n">${esc(e.n)}</td>${cols.map((s,i)=>{
+        const dentro=i>=a&&i<=z;
+        const b=dentro?`<div class="gt-bar${habil(s)?'':' gt-pausa'}${i===a?' gt-a':''}${i===z?' gt-z':''}"></div>`:'';
+        return `<td class="${cls(s)}">${b}</td>`;}).join('')}</tr>`;
+    }).join('');
+
+    return `<div class="gt-page">${encabezado(resumen)}
+      ${tarde?'<div class="gt-alerta">⚠ El plan termina después de la fecha de entrega</div>':''}
+      <div class="gt-scroll"><table class="gt-t" style="min-width:${170+cols.length*30}px"><colgroup><col style="width:170px"></colgroup>
+        <thead><tr><th class="gt-n">Etapa</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
+      <div class="gt-leyenda"><span><i style="background:#e75d0d;border-color:#e75d0d"></i>Etapa</span>
+        <span><i style="background:#f1f5f9"></i>${completo?'Fin de semana / feriado':'Solo se muestran días hábiles'}</span>
+        <span><i style="background:#eef2ff"></i>Llegada material</span><span><i style="background:#fff7ed"></i>Entrega OP</span></div>
+      <div class="gt-pie"><div><b>${fin}</b> día(s) hábil(es) planificados</div>
+        ${tarde?`<div><b>${atraso}</b> día(s) hábil(es) de atraso</div>`:(entrega?`<div><b>${holg}</b> día(s) hábil(es) de holgura</div>`:'')}</div>
+    </div>`;
   }
+
   function pintar(){
-    q0();
-  }
-  function q0(){
-    const abierto=!!q('details[open]');
-    dlg.innerHTML=`${inicio?tabla():'<div class="gt-body">Ingresa la fecha de llegada del material.</div>'}
-    <div class="gt-body" style="padding-top:0"><details ${abierto||!inicio?'open':''}><summary>✏️ Ajustar fechas y etapas</summary>
-      <div style="margin-top:8px">Llegada de material <input type="date" id="g-ini" value="${esc(inicio)}"></div>
-      <div class="gt-fila"><span>Etapa</span><span>Desde día</span><span>Días</span><span></span></div>
+    const abierto=!!dlg.querySelector('details[open]');
+    dlg.innerHTML=`${tabla()}
+    <div class="gt-ajuste"><details ${abierto||!inicio?'open':''}><summary>✏️ Ajustar fechas y etapas</summary>
+      <div class="gt-lbl">Llegada de material <input type="date" id="g-ini" value="${esc(inicio)}"></div>
+      <div class="gt-fila"><span>Etapa</span><span>Desde día hábil</span><span>Días</span><span></span></div>
       ${etapas.map((e,i)=>`<div class="gt-fila"><input data-i="${i}" data-k="n" value="${esc(e.n)}">
       <input data-i="${i}" data-k="d" type="number" min="1" max="60" value="${e.d}">
       <input data-i="${i}" data-k="t" type="number" min="1" max="60" value="${e.t}">
       <button type="button" data-del="${i}">✖</button></div>`).join('')}
       <button type="button" id="g-add" style="margin-top:8px">+ Etapa</button></details>
-    <div class="gt-pie"><button type="button" id="g-close">Cerrar</button><button type="button" id="g-print">🖨️ Imprimir / PDF</button></div></div>`;
-    q('#g-ini').onchange=ev=>{inicio=ev.target.value;q0();};
+    <div class="gt-botones"><button type="button" id="g-close">Cerrar</button><button type="button" id="g-print">🖨️ Imprimir / PDF</button></div></div>`;
+    q('#g-ini').onchange=ev=>{inicio=ev.target.value;pintar();};
     dlg.querySelectorAll('[data-k]').forEach(x=>x.onchange=()=>{
       const k=x.dataset.k;
-      etapas[x.dataset.i][k]=k==='n'?x.value:Math.min(60,Math.max(1,Math.floor(Number(x.value))||1)); q0();});
-    dlg.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{etapas.splice(x.dataset.del,1);q0();});
-    q('#g-add').onclick=()=>{const u=etapas[etapas.length-1];etapas.push({n:'Nueva etapa',d:u?u.d+u.t:1,t:1});q0();};
+      etapas[x.dataset.i][k]=k==='n'?x.value:Math.min(60,Math.max(1,Math.floor(Number(x.value))||1)); pintar();});
+    dlg.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{etapas.splice(x.dataset.del,1);pintar();});
+    q('#g-add').onclick=()=>{const u=etapas[etapas.length-1];etapas.push({n:'Nueva etapa',d:u?u.d+u.t:1,t:1});pintar();};
     q('#g-close').onclick=()=>dlg.close();
     q('#g-print').onclick=()=>{
       if(!inicio) return;
       const w=window.open('','_blank'); if(!w){alert('Permite las ventanas emergentes para imprimir.');return;}
-      w.document.write(`<meta charset="utf-8"><title>Gantt OP ${esc(op.numero||'')}</title><style>@page{size:landscape;margin:10mm}body{margin:0}${CSS}</style><div class="gt">${tabla()}</div>`);
-      w.document.close(); w.focus(); w.print();
+      w.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Carta Gantt OP ${esc(op.numero||'')}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>@page{size:landscape;margin:10mm}html,body{margin:0;background:#fff}${CSS}</style></head><body><div class="gt">${tabla()}</div></body></html>`);
+      w.document.close(); w.focus();
+      const go=()=>Promise.race([w.document.fonts.ready,new Promise(r=>setTimeout(r,1500))]).then(()=>setTimeout(()=>w.print(),150));
+      if(w.document.readyState==='complete') go(); else w.addEventListener('load',go);
     };
   }
 })();
